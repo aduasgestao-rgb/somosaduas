@@ -1,0 +1,49 @@
+name: Importar versão aprovada (isolado)
+on:
+  push:
+    branches: [importar-preview-aprovado]
+    paths: ['.github/workflows/importar-preview.yml']
+permissions:
+  contents: write
+jobs:
+  importar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recuperar e conferir os arquivos estáticos
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, urllib.request, tempfile, shutil
+          base = "https://a-duas-gestao-preview.vercel.app/"
+          files = [["assets/favicon.png","f380590df50e74125690feaccd396463beb62dff"],["assets/logo-negativo.svg","4bde7a4d670bda248cfef5bd7b3901b5ddae5d71"],["assets/logo.svg","5607584dea0d346cb660822bac91f1f84e8e7127"],["assistencia-administrativa.html","3c681da17b0154c75aca0ae810baed9798604258"],["assistencia-comercial.html","369269c07819998e381cf4119709f8f5e66dbf15"],["assistencia-executiva-e-pessoal.html","3f66f7267c80ffccd9959260a80c1d66e9172c8c"],["atendimento-ao-cliente.html","2677613861a64813f595c5f39c34984f1f390b96"],["contato.html","385973dcee4a2748ce07dbb19454784df3a33b5e"],["duvidas.html","b88bf090e060c2a0226ce35583dc6d167c8a8d8f"],["estilo.css","8b7834f1c7313bc22402f19288d791b0b39f4183"],["index.html","88167859728da251eeed90030b0e4d2ec0f6ab77"],["metodo.html","b54d4283980f4f2af6eac43d13272f60fe3159e0"],["planos.html","599332ba5a89f0557070b59b1f95336d29c0f264"],["portal.html","675ed743e0364a633608f72b5a637ae7d740d4b5"],["privacidade.html","2daf5c8a487ae3ab74439312b0e623aebe6a36bb"],["robots.txt","63657cbb7d7086c56b0cd4e5c6999bb683664868"],["secretariado.html","70cb61bbafd2897144c348629f17f05c4dd71c88"],["servicos.html","0a45218670b5e1e630b6e729cf38d88ebdc9d9a9"],["sitemap.xml","fd9b78ccfc295c8a1bda46d5fa844bf4be1ac20b"],["sobre.html","6fdcb2ade98bbe73d8d722fba1626a89e4a79b40"],["suporte-financeiro-administrativo.html","f3dc7ff3dcbb0ea292d36b7e0c7b82030f57ed33"]]
+          work = pathlib.Path(tempfile.mkdtemp(prefix="aduas-preview-"))
+          for path, expected in files:
+              print("Importando", path, flush=True)
+              req = urllib.request.Request(base + path, headers={"User-Agent": "aduas-site-migration/1.0", "Cache-Control": "no-cache", "Accept-Encoding": "identity"})
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  if response.geturl() != base + path:
+                      raise RuntimeError("Redirecionamento inesperado para " + path)
+                  data = response.read(3_000_000)
+              digest = hashlib.sha1(data).hexdigest()
+              if digest != expected:
+                  raise RuntimeError(f"Versao diferente para {path}: {digest}, esperado {expected}; nenhum arquivo publicado.")
+              dest = work / path
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              dest.write_bytes(data)
+          for path, expected in files:
+              dest = pathlib.Path(path)
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(work / path, dest)
+          print("Todos os arquivos conferidos pela assinatura SHA-1 da implantação.")
+          PY
+      - name: Registrar somente na branch de importação
+        shell: bash
+        run: |
+          git config user.name "a.duas site migration"
+          git config user.email "aduasgestao@gmail.com"
+          git add -- assets/favicon.png assets/logo-negativo.svg assets/logo.svg assistencia-administrativa.html assistencia-comercial.html assistencia-executiva-e-pessoal.html atendimento-ao-cliente.html contato.html duvidas.html estilo.css index.html metodo.html planos.html portal.html privacidade.html robots.txt secretariado.html servicos.html sitemap.xml sobre.html suporte-financeiro-administrativo.html
+          git diff --cached --quiet && exit 0
+          git commit -m "Importar versão escolhida da Vercel, conferida com o original"
+          git push origin HEAD:importar-preview-aprovado
